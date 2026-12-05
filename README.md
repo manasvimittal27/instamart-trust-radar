@@ -4,7 +4,7 @@
 
 An end-to-end analysis of ~367,000 Google Play reviews of Swiggy, Instamart, Blinkit and Zepto (June–December 2026), combining a SQL pipeline with a validated LLM classifier.
 
-> Status: work in progress — data pipeline and classifier complete; full tagging and core analysis underway.
+> Status: analysis complete. Next: Streamlit dashboard and an Instamart assistant built on Swiggy's MCP API.
 
 ---
 
@@ -78,13 +78,26 @@ Per-theme F1 (v4) for the themes the analysis relies on most: `positive` 0.98, `
 - After the first pass, gold labels were **adjudicated against the written guidelines**: 25 of 200 were revised (documented in `src/apply_adjudication.py` and a `changed` column; originals kept in `gold_labeled_original.csv`). Because disagreements guided which labels were reviewed, the v4 score is likely somewhat optimistic; a fresh blind holdout set would give an unbiased estimate.
 - Per-theme scores for rare themes (`refund_problem`, n=2; `neutral_or_unclear`, n=5) are not reliable. Support and refund issues are therefore measured as **mentioned anywhere** (primary or secondary), not primary only.
 
-## Findings so far
+## Key findings
 
-1. **Over the whole period, the standalone Instamart app rates about the same as Blinkit** (16.4% vs 15.2% 1-star). Zepto is highest (37.1%), partly because its reviewers write longer, more deliberate reviews (only 30% are under 10 characters, vs 43–50% for the others) — a review-prompting bias.
-2. **FSSAI's notices on 11 July 2026 did not move Instamart's public ratings**, which stayed at 15–18% 1-star before and after; Blinkit (control) was also flat.
-3. **The main Swiggy app had a sharp spike on 23–25 July** (55% 1-star on 24 July vs ~27% normally). Word-lift analysis ("students" ×82, "shame" ×17) and news dating traced it to online boycott calls during protests at Jantar Mantar, Delhi. Estimated **~520 excess 1-star reviews in three days**; most longer reviews in that window still described real service problems. Blinkit and Instamart did not spike.
-4. **Public review replies do not measure complaint handling.** All four apps reply to 1-star reviews within minutes (median 0–12 min), mostly with templates.
-5. **Emerging theme:** many complaints are about what happens *after* something goes wrong — support bots, chats closed without resolution, refunds far below the loss.
+**Headline: Instamart's retention risk is not product quality, speed or price, where it matches or beats Blinkit. It is what happens after an order goes wrong.**
+
+| # | Finding | Evidence |
+|---|---|---|
+| 1 | Instamart matches or beats Blinkit on product quality (6.8% vs 6.8%), delivery (-1.5 pts) and fees (-1.7 pts) | Two-proportion z-tests, 29 Jun - 29 Nov 2026 |
+| 2 | Instamart trails Blinkit on recovery: support failures +3.0 pts (95% CI +2.1 to +3.9), refunds +1.8, missing items +1.7 | All p < 0.001; robust to using negative reviews only; survives Bonferroni correction |
+| 3 | Support failure is the strongest driver of churn intent (odds ratio 2.4), then refund problems (1.9); fees and offers have no effect | Logistic regression on negative reviews, controlling for app and other themes |
+| 4 | Unhappy Instamart customers say they will leave twice as often as Blinkit's (14.5% vs 7.3%) | Churn-intent rate among negative reviews |
+| 5 | Each extra 1% of Instamart monthly users retained is worth ~Rs 264-369 Cr a year in order value | Swiggy Q2 FY27 shareholder letter (14.8M MTU, Rs 6,594 Cr NOV per quarter) |
+| 6 | Offer-not-honoured complaints have halved since June (6.5% to 3.3%) but remain 3-4x Blinkit's every month; they do not drive churn, so they are a trust and compliance risk | Monthly trend + regression |
+| 7 | FSSAI's notices (11 Jul 2026) did not change ratings, quality complaints or growth | Difference-in-differences vs Zepto: -1.2 pts (95% CI -4.1 to +1.7); Q2 FY27 NOV +13.4% QoQ |
+
+**Other observations**
+- The main Swiggy app's complaints are overwhelmingly about food delivery (92% of negative reviews with an identifiable business line), led by delivery problems.
+- A 23-25 July spike in the main Swiggy app's 1-star reviews (55% on 24 July vs ~27% normally) came from online boycott calls tied to a news event, not a change in service: an example of how outside events distort rating-based metrics.
+- All four apps reply to 1-star reviews within minutes using templates, so public replies do not measure complaint handling.
+
+**Deliverables:** one-page memo (link in profile / on request), analysis notebook `notebooks/01_analysis.ipynb`, charts in `reports/`.
 
 ## Limitations
 
@@ -104,10 +117,16 @@ src/
   tag_reviews.py         tag reviews one by one (pilot / gold set)
   evaluate.py            accuracy, kappa, per-theme report, confusion matrix
   apply_adjudication.py  documented corrections to gold labels
+  batch_prepare.py       build OpenAI Batch API request files
+  batch_submit.py        upload and start batches
+  batch_collect.py       check status, save results to review_tags
+notebooks/
+  01_analysis.ipynb      core analysis, tests, regression, charts
 sql/
   01_schema.sql          reviews table
   02_sample.sql          stratified sample + review_tags table
   03_gold.sql            gold-set sample for human labelling
+  04_analysis_view.sql   analysis view with 'mentioned anywhere' flags
 ```
 
 ## Reproduce
@@ -129,8 +148,9 @@ python src/tag_reviews.py gold && python src/evaluate.py
 - [x] Data collection and PostgreSQL pipeline
 - [x] Exploratory analysis and anomaly root-cause
 - [x] LLM classifier validated against human labels
-- [ ] Tag full 30k sample (Batch API)
-- [ ] Theme shares by app; FSSAI before/after with competitor controls; churn drivers; food vs Instamart
-- [ ] Order value at risk (with stated assumptions)
-- [ ] One-page memo + Streamlit dashboard
+- [x] Tag full 30k sample (OpenAI Batch API, 0 failures)
+- [x] Theme shares by app, significance tests, churn drivers, FSSAI difference-in-differences, food vs Instamart
+- [x] Value of retention (with stated assumptions)
+- [x] One-page memo
+- [ ] Streamlit dashboard
 - [ ] Part B: Instamart assistant on Swiggy's MCP API
